@@ -107,6 +107,51 @@ RSpec.describe 'API V1 Accounts', type: :request do
         run_test!
       end
     end
+    post 'Create a manual account' do
+      tags 'Accounts'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        required: %w[account],
+        properties: {
+          account: {
+            type: :object,
+            properties: {
+              name: { type: :string },
+              balance: { type: :number, description: 'Balance in major units. Liabilities are positive amounts owed.' },
+              balance_cents: { type: :integer, description: 'Alternative to balance, in the currency minor unit.' },
+              currency: { type: :string, description: 'ISO currency code. Defaults to the family currency.' },
+              account_type: { type: :string, enum: %w[depository investment crypto property vehicle other_asset credit_card loan other_liability] },
+              opening_balance_date: { type: :string, format: :date },
+              subtype: { type: :string, nullable: true, description: 'Subtype valid for the account type, e.g. checking or savings for depository.' },
+              institution_name: { type: :string },
+              institution_domain: { type: :string },
+              notes: { type: :string },
+              exclude_from_reports: { type: :boolean }
+            }
+          }
+        }
+      }
+
+      response '201', 'account created' do
+        schema '$ref' => '#/components/schemas/AccountDetail'
+
+        let(:body) { { account: { name: 'New Checking', balance_cents: 1189, currency: 'USD', account_type: 'depository', subtype: 'checking' } } }
+
+        run_test!
+      end
+
+      response '422', 'validation failed' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { account: { name: 'Unknown', account_type: 'piggy_bank' } } }
+
+        run_test!
+      end
+    end
   end
 
   path '/api/v1/accounts/{id}' do
@@ -142,6 +187,82 @@ RSpec.describe 'API V1 Accounts', type: :request do
 
         let(:id) { checking_account.id }
         let(:'X-Api-Key') { api_key_without_read_scope.plain_key }
+
+        run_test!
+      end
+
+      response '404', 'account not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { SecureRandom.uuid }
+
+        run_test!
+      end
+    end
+
+    patch 'Update an account' do
+      tags 'Accounts'
+      security [ { apiKeyAuth: [] } ]
+      consumes 'application/json'
+      produces 'application/json'
+
+      let(:id) { checking_account.id }
+
+      parameter name: :body, in: :body, required: true, schema: {
+        type: :object,
+        required: %w[account],
+        properties: {
+          account: {
+            type: :object,
+            properties: {
+              name: { type: :string },
+              balance: { type: :number, description: 'Balance in major units. Liabilities are positive amounts owed.' },
+              balance_cents: { type: :integer, description: 'Alternative to balance, in the currency minor unit.' },
+              subtype: { type: :string, nullable: true, description: 'Subtype valid for the account type, e.g. checking or savings for depository.' },
+              institution_name: { type: :string },
+              institution_domain: { type: :string },
+              notes: { type: :string },
+              exclude_from_reports: { type: :boolean }
+            }
+          }
+        }
+      }
+
+      response '200', 'account updated' do
+        schema '$ref' => '#/components/schemas/AccountDetail'
+
+        let(:body) { { account: { name: 'Renamed Checking', balance_cents: 13190 } } }
+
+        run_test!
+      end
+
+      response '404', 'account not found' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:id) { SecureRandom.uuid }
+        let(:body) { { account: { name: 'Renamed Checking' } } }
+
+        run_test!
+      end
+
+      response '422', 'validation failed' do
+        schema '$ref' => '#/components/schemas/ErrorResponse'
+
+        let(:body) { { account: { balance: 'abc' } } }
+
+        run_test!
+      end
+    end
+
+    delete 'Delete a manual account' do
+      tags 'Accounts'
+      security [ { apiKeyAuth: [] } ]
+      produces 'application/json'
+
+      let(:id) { savings_account.id }
+
+      response '200', 'account scheduled for deletion' do
+        schema '$ref' => '#/components/schemas/DeleteResponse'
 
         run_test!
       end

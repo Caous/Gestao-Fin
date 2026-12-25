@@ -5224,6 +5224,78 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/AccountCollection"
+    post:
+      summary: Create a manual account
+      tags:
+      - Accounts
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '201':
+          description: account created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountDetail"
+        '422':
+          description: validation failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - account
+              properties:
+                account:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    balance:
+                      type: number
+                      description: Balance in major units. Liabilities are positive
+                        amounts owed.
+                    balance_cents:
+                      type: integer
+                      description: Alternative to balance, in the currency minor unit.
+                    currency:
+                      type: string
+                      description: ISO currency code. Defaults to the family currency.
+                    account_type:
+                      type: string
+                      enum:
+                      - depository
+                      - investment
+                      - crypto
+                      - property
+                      - vehicle
+                      - other_asset
+                      - credit_card
+                      - loan
+                      - other_liability
+                    opening_balance_date:
+                      type: string
+                      format: date
+                    subtype:
+                      type: string
+                      nullable: true
+                      description: Subtype valid for the account type, e.g. checking
+                        or savings for depository.
+                    institution_name:
+                      type: string
+                    institution_domain:
+                      type: string
+                    notes:
+                      type: string
+                    exclude_from_reports:
+                      type: boolean
+        required: true
   "/api/v1/accounts/{id}":
     parameters:
     - name: id
@@ -5265,6 +5337,85 @@ paths:
             application/json:
               schema:
                 "$ref": "#/components/schemas/ErrorResponse"
+        '404':
+          description: account not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+    patch:
+      summary: Update an account
+      tags:
+      - Accounts
+      security:
+      - apiKeyAuth: []
+      parameters: []
+      responses:
+        '200':
+          description: account updated
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AccountDetail"
+        '404':
+          description: account not found
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+        '422':
+          description: validation failed
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/ErrorResponse"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - account
+              properties:
+                account:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    balance:
+                      type: number
+                      description: Balance in major units. Liabilities are positive
+                        amounts owed.
+                    balance_cents:
+                      type: integer
+                      description: Alternative to balance, in the currency minor unit.
+                    subtype:
+                      type: string
+                      nullable: true
+                      description: Subtype valid for the account type, e.g. checking
+                        or savings for depository.
+                    institution_name:
+                      type: string
+                    institution_domain:
+                      type: string
+                    notes:
+                      type: string
+                    exclude_from_reports:
+                      type: boolean
+        required: true
+    delete:
+      summary: Delete a manual account
+      tags:
+      - Accounts
+      security:
+      - apiKeyAuth: []
+      responses:
+        '200':
+          description: account scheduled for deletion
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/DeleteResponse"
         '404':
           description: account not found
           content:

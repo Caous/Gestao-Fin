@@ -321,7 +321,161 @@ class Api::V1::AccountsControllerTest < ActionDispatch::IntegrationTest
     assert_equal account_names.sort, account_names
   end
 
+  test "creates a manual account with balance_cents" do
+    assert_difference -> { @user.family.accounts.count }, 1 do
+      post "/api/v1/accounts",
+           params: { account: { name: "Santander", balance_cents: 1189, currency: "USD", account_type: "depository", subtype: "checking" } },
+           headers: api_headers(write_api_key),
+           as: :json
+    end
+
+    assert_response :created
+    body = JSON.parse(response.body)
+    assert_equal "Santander", body["name"]
+    assert_equal 1189, body["balance_cents"]
+    assert_equal "depository", body["account_type"]
+    assert_equal "checking", body["subtype"]
+    assert_equal "asset", body["classification"]
+    assert_equal @user, Account.find(body["id"]).owner
+  end
+
+  test "creates a liability account with a decimal balance" do
+    post "/api/v1/accounts",
+         params: { account: { name: "Family loan", balance: "250.50", account_type: "other_liability" } },
+         headers: api_headers(write_api_key),
+         as: :json
+
+    assert_response :created
+    body = JSON.parse(response.body)
+    assert_equal 25050, body["balance_cents"]
+    assert_equal "liability", body["classification"]
+    assert_equal @user.family.currency, body["currency"]
+  end
+
+  test "create rejects an unknown account type" do
+    assert_no_difference -> { Account.count } do
+      post "/api/v1/accounts",
+           params: { account: { name: "Nope", account_type: "piggy_bank" } },
+           headers: api_headers(write_api_key),
+           as: :json
+    end
+
+    assert_response :unprocessable_entity
+    assert_equal "validation_failed", JSON.parse(response.body)["error"]
+  end
+
+  test "create rejects an unknown subtype and a missing name" do
+    assert_no_difference -> { Account.count } do
+      post "/api/v1/accounts",
+           params: { account: { name: "Nope", account_type: "depository", subtype: "mattress" } },
+           headers: api_headers(write_api_key),
+           as: :json
+      assert_response :unprocessable_entity
+
+      post "/api/v1/accounts",
+           params: { account: { account_type: "depository", balance_cents: 100 } },
+           headers: api_headers(write_api_key),
+           as: :json
+      assert_response :unprocessable_entity
+    end
+  end
+
+  test "write actions require the write scope" do
+    account = accounts(:depository)
+
+    post "/api/v1/accounts", params: { account: { name: "X", account_type: "depository" } }, headers: api_headers(@api_key), as: :json
+    assert_response :forbidden
+
+    patch "/api/v1/accounts/#{account.id}", params: { account: { name: "X" } }, headers: api_headers(@api_key), as: :json
+    assert_response :forbidden
+
+    delete "/api/v1/accounts/#{account.id}", headers: api_headers(@api_key)
+    assert_response :forbidden
+
+    assert_equal "Checking Account", account.reload.name
+  end
+
+  test "updates name and balance" do
+    account = accounts(:depository)
+
+    patch "/api/v1/accounts/#{account.id}",
+          params: { account: { name: "Renamed", balance_cents: 13190 } },
+          headers: api_headers(write_api_key),
+          as: :json
+
+    assert_response :success
+    body = JSON.parse(response.body)
+    assert_equal "Renamed", body["name"]
+    assert_equal 13190, body["balance_cents"]
+    assert_equal 131.9.to_d, account.reload.balance
+  end
+
+  test "update rejects an invalid balance without changing the account" do
+    account = accounts(:depository)
+
+    patch "/api/v1/accounts/#{account.id}",
+          params: { account: { name: "Renamed", balance: "abc" } },
+          headers: api_headers(write_api_key),
+          as: :json
+
+    assert_response :unprocessable_entity
+    assert_equal "Checking Account", account.reload.name
+  end
+
+  test "update and destroy do not reach another family's account" do
+    account = accounts(:depository)
+    other_key = ApiKey.create!(
+      user: @other_family_user,
+      name: "Other Family Write Key",
+      scopes: [ "read_write" ],
+      source: "mobile",
+      display_key: "other_family_write_#{SecureRandom.hex(8)}"
+    )
+
+    patch "/api/v1/accounts/#{account.id}", params: { account: { name: "Hijacked" } }, headers: api_headers(other_key), as: :json
+    assert_response :not_found
+
+    delete "/api/v1/accounts/#{account.id}", headers: api_headers(other_key)
+    assert_response :not_found
+
+    assert_equal "Checking Account", account.reload.name
+    assert_equal "active", account.status
+  end
+
+  test "destroy schedules a manual account for deletion" do
+    account = accounts(:depository)
+
+    assert_enqueued_with(job: DestroyJob) do
+      delete "/api/v1/accounts/#{account.id}", headers: api_headers(write_api_key)
+    end
+
+    assert_response :success
+    assert_equal "pending_deletion", account.reload.status
+
+    delete "/api/v1/accounts/#{account.id}", headers: api_headers(write_api_key)
+    assert_response :not_found
+  end
+
+  test "destroy refuses a linked account" do
+    account = accounts(:connected)
+
+    delete "/api/v1/accounts/#{account.id}", headers: api_headers(write_api_key)
+
+    assert_response :unprocessable_entity
+    assert_not_equal "pending_deletion", account.reload.status
+  end
+
   private
+
+    def write_api_key
+      @write_api_key ||= ApiKey.create!(
+        user: @user,
+        name: "Test Write Key",
+        scopes: [ "read_write" ],
+        source: "mobile",
+        display_key: "test_write_#{SecureRandom.hex(8)}"
+      )
+    end
 
     def api_headers(api_key)
       { "X-Api-Key" => api_key.plain_key }
