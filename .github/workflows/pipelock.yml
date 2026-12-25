@@ -30,7 +30,7 @@ jobs:
           helm dependency build charts/sure
 
       - name: Pipelock Scan
-        uses: pipelab-org/pipelock@556048c1c18d84f7d61d28f686220178a4ff2c4d # v3.8.0
+        uses: pipelab-org/pipelock@c502ad059fba99532c4cf1c76fdec435f280872d # v3.9.0
         with:
           version: '3.8.0'
           scan-diff: 'true'
